@@ -1,5 +1,5 @@
-const VERSION = 'behjati-accounts-v7';
-const CORE = ['./', 'index.html', 'app.js', 'cards.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png'];
+const VERSION = 'behjati-accounts-v8';
+const CORE = ['./', 'index.html', 'app.js', 'admin-config.js', 'cards.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png'];
 const scope = new URL(self.registration.scope);
 const staticPaths = new Set(CORE.map(path => new URL(path, scope).pathname));
 const index = new URL('index.html', scope).href;

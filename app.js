@@ -286,14 +286,11 @@ async function drawCard(card, keys) {
 
 const SEC0="UJzd6ZYFsBxBvg2WWASu8F8T0ATIw+bWbYnf+7QO+EKGz5+JqFJ+JfHaF9mI8a1kp0HXTQZ+3uy8yeVQ0JTqYRBVZVnXqA63v60rEtpKtc27k3R4D0XQSYOI8iTzFdkGUbrE/ANyUauZBFEH5FH6C9RhEQ2A3oRWIlHBU+CohbBOivaGxlTVuGusZuFF+HaLqtDxmjLqgW0IbSfLRe/OKSk/H0nyl/KOvuH5pB7rajOo3BqhnfV3jJ231NE1Bi2TfRGiJgLq111BJD5aKjtJkevW89BmTPncAeE1R/sHOFYBjmNABxvp";
 
-const REPO = 'asardari8633-code/sonatibehjati-info';
-const BRANCH = 'main';
-const CONTENTS = 'https://api.github.com/repos/' + REPO + '/contents/cards.json';
+const CARDS_API = window.BEHJATI_CARDS_API;
 const dialog = $('secov');
 const panel = $('secbox');
 let active;
-let githubToken = '';
-let tokenTimer;
+let managerSession;
 let cardRevision = 0;
 
 const fromBase64 = input => Uint8Array.from(atob(input), c => c.charCodeAt(0));
@@ -324,6 +321,14 @@ function setCards(next) {
   render();
 }
 async function loadCards() {
+  const startedOnline = cardRevision;
+  if (CARDS_API) {
+    try {
+      const current = await cardsRequest('GET');
+      if (startedOnline === cardRevision && !active) setCards(publicCards(current.cards));
+      return;
+    } catch {}
+  }
   const started = cardRevision;
   try {
     const response = await fetch('cards.json', {cache: 'no-store', signal: AbortSignal.timeout(12000)});
@@ -343,67 +348,37 @@ async function loadCards() {
   }
 }
 
-function githubSession(token) {
-  githubToken = token;
-  $('signout').hidden = !token;
-  clearTimeout(tokenTimer);
-  if (token) tokenTimer = setTimeout(() => {
-    if (active?.busy) {
-      githubSession(githubToken);
-      return;
-    }
-    githubSession('');
-    if (active?.type === 'github') closeDialog();
-  }, 600000);
+const apiErrors = {
+  wrong_pin: 'رمز درست نیست. دوباره وارد کنید.',
+  login_required: 'زمان ورود تمام شده است. این پنجره را ببندید و دوباره وارد شوید.',
+  changed: 'فهرست کارت‌ها عوض شده است. پنجره را ببندید و دوباره ویرایش را باز کنید.',
+  invalid_card: 'اطلاعات کارت را بررسی کنید و دوباره ذخیره کنید.',
+  list_full: 'تعداد کارت‌ها به ظرفیت فعلی فهرست رسیده است.',
+  rate_limited: 'درخواست‌های زیادی ثبت شده است. یک دقیقه دیگر دوباره تلاش کنید.',
+  unavailable: 'سرویس ذخیره‌سازی در دسترس نیست. کمی بعد دوباره تلاش کنید.',
+  github_unavailable: 'ارتباط با گیت‌هاب برقرار نشد. کمی بعد دوباره تلاش کنید.'
+};
+async function cardsRequest(method, body, login = false) {
+  const url = login ? new URL('login', CARDS_API) : CARDS_API;
+  const headers = body ? {'Content-Type': 'application/json'} : undefined;
+  if (body && !login && managerSession) headers.Authorization = 'Bearer ' + managerSession.token;
+  const response = await fetch(url, {
+    method,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  }).catch(() => { throw new Error(apiErrors.github_unavailable); });
+  const result = await response.json().catch(() => null);
+  if (result?.code === 'login_required') managerSession = null;
+  if (!response.ok || !result) throw new Error(apiErrors[result?.code] || apiErrors.github_unavailable);
+  return result;
 }
-async function githubRequest(token, method, body) {
-  let response;
-  try {
-    response = await fetch(CONTENTS + (method === 'GET' ? '?ref=' + encodeURIComponent(BRANCH) : ''), {
-      method,
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-      headers: {Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, ...(body ? {'Content-Type': 'application/json'} : {})},
-      body: body ? JSON.stringify(body) : undefined
-    });
-  } catch {
-    throw new Error('ارتباط با گیت‌هاب برقرار نشد. اتصال را بررسی کنید. اگر هنگام ثبت خطا رخ داده، پیش از تلاش دوباره وضعیت کارت را بررسی کنید.');
-  }
-  if (response.status === 401) {
-    githubSession('');
-    throw new Error('کلید گیت‌هاب معتبر نیست یا منقضی شده. پنجره را ببندید و با کلید معتبر وارد شوید.');
-  }
-  if (response.status === 403 || response.status === 404) {
-    throw new Error('دسترسی به مخزن یا ثبت در شاخهٔ main ممکن نیست. دسترسی Contents: Read and write و تنظیمات شاخه را بررسی کنید.');
-  }
-  if (method === 'PUT' && (response.status === 409 || response.status === 422)) {
-    throw new Error('گیت‌هاب تغییر را ثبت نکرد. ممکن است نسخهٔ فهرست عوض شده باشد. پنجره را ببندید و پس از دیدن آخرین نسخه دوباره اقدام کنید.');
-  }
-  if (!response.ok) throw new Error('گیت‌هاب پاسخ موفق نداد. دوباره تلاش کنید.');
-  return response.json();
-}
-async function readGitHub(token) {
-  const file = await githubRequest(token, 'GET');
-  if (file.encoding !== 'base64' || typeof file.sha !== 'string') throw new Error('خواندن فایل کارت‌ها در مخزن ممکن نیست.');
-  try {
-    return {sha: file.sha, cards: publicCards(JSON.parse(new TextDecoder().decode(fromBase64(file.content))))};
-  } catch {
-    throw new Error('ساختار فایل کارت‌ها در مخزن معتبر نیست.');
-  }
-}
-async function publishCards(next, message, success) {
+async function publishCard(type, card, success) {
   await runAction(async () => {
-    const token = githubToken;
-    if (!token) throw new Error('نشست مدیریت پایان یافته است. دوباره وارد شوید.');
-    await githubRequest(token, 'PUT', {
-      branch: BRANCH,
-      sha: active.snapshot.sha,
-      message,
-      content: toBase64(new TextEncoder().encode(JSON.stringify(publicCards(next), null, 2) + '\n'))
-    });
-    setCards(next);
-    githubSession(token);
+    const {sha} = active.snapshot;
+    const updated = await cardsRequest('POST', {type, sha, id: active.id, card});
+    setCards(publicCards(updated.cards));
     finish(success);
   });
 }
@@ -479,50 +454,46 @@ dialog.addEventListener('close', () => {
   (previous.trigger?.isConnected ? previous.trigger : updated || $('cards-title')).focus({preventScroll: true});
 });
 
-function connectGitHub() {
-  const help = 'https://github.com/settings/personal-access-tokens/new?name=Behjati%20Cards&target_name=asardari8633-code&contents=write';
-  view('ورود به مدیریت کارت‌ها', 'برای ثبت تغییرات در مخزن، کلید دسترسی گیت‌هاب را وارد کنید.', `
-    <form id="git-login">
-      <div class="edit-fields">${field('کلید دسترسی گیت‌هاب', 'git-token', '', 'type="password" dir="ltr" autocomplete="off" spellcheck="false" required', 'span')}</div>
-      <p class="form-note">کلید Fine-grained را فقط به مخزن <bdi>sonatibehjati-info</bdi> با سطح <bdi>Contents: Read and write</bdi> محدود کنید.</p>
-      <p class="form-note"><a class="ticket-help" href="${help}" target="_blank" rel="noopener noreferrer">ساخت کلید در گیت‌هاب</a></p>
-      ${actions('<button class="button primary" type="submit">ادامه</button>' + cancel)}
-    </form>`, 'git-token', true);
-  $('git-login').onsubmit = event => {
-    event.preventDefault();
-    const token = $('git-token').value.trim();
-    if (!/^github_pat_[A-Za-z0-9_]+$/.test(token)) {
-      error('کلید Fine-grained گیت‌هاب باید با github_pat_ شروع شود.');
-      return;
-    }
-    loadEditor(token);
-  };
-}
-async function loadEditor(token) {
+async function loadEditor() {
   await runAction(async () => {
-    const snapshot = await readGitHub(token);
-    githubSession(token);
+    const result = await cardsRequest('GET');
+    const snapshot = {sha: result.sha, cards: publicCards(result.cards)};
     active.snapshot = snapshot;
     setCards(snapshot.cards);
     const card = snapshot.cards.find(entry => entry.id === active.id);
     if (active.id && !card) {
-      finish('این کارت در نسخهٔ فعلی مخزن وجود ندارد.');
+      finish('این کارت در فهرست فعلی وجود ندارد.');
       return;
     }
     editCard(card);
   });
 }
+function requestManagerPin() {
+  view('رمز مدیریت', 'رمز عددی را وارد کنید.', `<form id="manager-login">
+    <div class="edit-fields">${field('رمز', 'manager-pin', '', 'class="pin" type="password" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="7" required', 'span')}</div>
+    ${actions('<button class="button primary" type="submit">ورود</button>' + cancel)}
+  </form>`, 'manager-pin', true);
+  $('manager-login').onsubmit = async event => {
+    event.preventDefault();
+    const pin = latin($('manager-pin').value).trim();
+    if (!/^\d{7}$/.test(pin)) return error('رمز را با ۷ رقم وارد کنید.');
+    await runAction(async () => { managerSession = await cardsRequest('POST', {pin}, true); });
+    if (managerSession && dialog.open) await loadEditor();
+  };
+}
 function openEditor(card, trigger) {
-  if (!window.isSecureContext || !/^https?:$/.test(location.protocol)) {
-    notify('مدیریت کارت‌ها را در نسخهٔ HTTPS یا روی localhost باز کنید.');
+  if (!CARDS_API) {
+    notify('سرویس ذخیره‌سازی هنوز فعال نشده است.');
     return;
   }
   openDialog({type: 'github', id: card?.id}, trigger);
-  if (!githubToken) connectGitHub();
-  else {
-    view('دریافت آخرین نسخه از گیت‌هاب', '', actions(cancel), null, true);
-    loadEditor(githubToken);
+  if (!managerSession || managerSession.expires <= Date.now()) {
+    managerSession = null;
+    requestManagerPin();
+    return;
   }
+  view('در حال دریافت کارت‌ها', '', actions(cancel), null, true);
+  loadEditor();
 }
 function luhn(value) {
   let total = 0;
@@ -563,10 +534,9 @@ function editCard(card, draft) {
   view(card ? 'ویرایش کارت' : 'افزودن کارت', card ? esc(cardName(card)) : '', `
     <form id="edit-card">
       <div class="edit-fields">${titleField}${themePicker}${values.info ? infoFields : bankFields}</div>
-      <p class="form-note">تغییرات در گیت‌هاب ثبت می‌شود و پس از انتشار سایت برای همه قابل مشاهده است.</p>
-      ${actions('<button class="button primary" type="submit">ذخیره در گیت‌هاب</button>' + cancel + (card ? '<button class="text-button remove" type="button" id="delete-card">حذف کارت</button>' : ''))}
+      <p class="form-note">تغییرات ذخیره‌شده روی گوشی و کامپیوتر دیده می‌شوند.</p>
+      ${actions('<button class="button primary" type="submit">ذخیرهٔ کارت</button>' + cancel + (card ? '<button class="text-button remove" type="button" id="delete-card">حذف کارت</button>' : ''))}
     </form>`, 'ft');
-  $('edit-card').oninput = () => githubSession(githubToken);
   const value = id => $(id).value.trim();
   function readDraft() {
     const style = $('edit-card').elements.style.value;
@@ -594,32 +564,21 @@ function editCard(card, draft) {
       if (next.sheba && next.sheba !== card?.sheba && !(/^IR\d{24}$/.test(next.sheba) && validSheba(next.sheba))) return error('شماره شبا معتبر نیست. شبا با IR شروع می‌شود و ۲۴ رقم دارد.');
       if (next.account && next.account !== card?.account && !/^\d{1,24}$/.test(next.account)) return error('شماره حساب باید حداکثر ۲۴ رقم باشد.');
     }
-    let nextCards;
-    if (card) nextCards = active.snapshot.cards.map(entry => entry.id === card.id ? next : entry);
-    else {
-      next.id = 'n' + crypto.randomUUID();
-      nextCards = [...active.snapshot.cards, next];
-    }
-    publishCards(nextCards, card ? 'Edit payment card' : 'Add payment card', card ? 'تغییرات کارت در گیت‌هاب ثبت شد.' : 'کارت در گیت‌هاب ثبت شد.');
+    publishCard(card ? 'edit' : 'add', next, card ? 'تغییرات کارت ذخیره شد.' : 'کارت اضافه شد.');
   };
 }
 function confirmDelete(card, draft) {
   view('حذف کارت', '«' + esc(cardName(card)) + '» از فهرست عمومی کارت‌ها حذف می‌شود.', actions(
-    '<button class="button danger" type="button" id="confirm-delete">حذف و ثبت در گیت‌هاب</button><button type="button" class="button secondary" id="back-edit">بازگشت به ویرایش</button>'
+    '<button class="button danger" type="button" id="confirm-delete">حذف کارت</button><button type="button" class="button secondary" id="back-edit">بازگشت به ویرایش</button>'
   ), 'back-edit', true);
   $('back-edit').onclick = () => editCard(card, draft);
   $('confirm-delete').onclick = () => {
-    const next = active.snapshot.cards.filter(entry => entry.id !== card.id);
-    publishCards(next, 'Remove payment card', 'حذف کارت در گیت‌هاب ثبت شد.');
+    publishCard('remove', undefined, 'کارت حذف شد.');
   };
 }
 
 $('addc').innerHTML = icons.add + ' افزودن کارت';
 $('addc').onclick = event => openEditor(null, event.currentTarget);
-$('signout').onclick = () => {
-  githubSession('');
-  notify('نشست مدیریت بسته شد.');
-};
 $('grid').addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
@@ -638,6 +597,14 @@ $('grid').addEventListener('click', async event => {
   }
 });
 loadCards();
+let lastRefresh = Date.now();
+window.addEventListener('focus', () => {
+  if (!active && Date.now() - lastRefresh > 10000) {
+    lastRefresh = Date.now();
+    loadCards();
+  }
+});
+window.addEventListener('online', () => { if (!active) loadCards(); });
 
 async function secretKey(pin, salt, action) {
   const secret = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
