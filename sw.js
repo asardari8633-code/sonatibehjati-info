@@ -1,24 +1,36 @@
-// برای انتشار نسخه‌ی جدید، عدد نسخه را بالا ببرید
-const V = 'behjati-accounts-v4';
-const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png'];
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+const VERSION = 'behjati-accounts-v6';
+const CORE = ['./', 'index.html', 'app.js', 'cards.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png'];
+const scope = new URL(self.registration.scope);
+const staticPaths = new Set(CORE.map(path => new URL(path, scope).pathname));
+const index = new URL('index.html', scope).href;
+const cards = new URL('cards.json', scope).href;
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
 });
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(key => key.startsWith('behjati-accounts-') && key !== VERSION).map(key => caches.delete(key))
+  )).then(() => self.clients.claim()));
 });
-self.addEventListener('fetch', e => {
-  const r = e.request;
-  if (r.method !== 'GET') return;
-  // صفحه: اول از شبکه (نسخه‌ی تازه)، اگر نبود از حافظه
-  if (r.mode === 'navigate') {
-    e.respondWith(fetch(r).then(res => { const cp = res.clone(); caches.open(V).then(c => c.put('index.html', cp)); return res; })
-      .catch(() => caches.match('index.html')));
-    return;
-  }
-  // فونت، کتابخانه‌ها و آیکون‌ها: از حافظه و در پس‌زمینه تازه‌سازی
-  e.respondWith(caches.match(r).then(hit => {
-    const net = fetch(r).then(res => { if (res && (res.ok || res.type === 'opaque')) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); } return res; }).catch(() => hit);
-    return hit || net;
-  }));
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== scope.origin || !staticPaths.has(url.pathname)) return;
+  const key = request.mode === 'navigate' ? index : url.href;
+  event.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    try {
+      const response = await fetch(request);
+      if (response.ok) await cache.put(key, response.clone()).catch(() => {});
+      return response;
+    } catch {
+      const saved = await cache.match(key);
+      if (!saved) return Response.error();
+      if (key !== cards) return saved;
+      const headers = new Headers(saved.headers);
+      headers.set('X-Behjati-Offline', '1');
+      return new Response(saved.body, {headers});
+    }
+  })());
 });
