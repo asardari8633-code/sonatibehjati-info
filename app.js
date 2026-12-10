@@ -61,7 +61,7 @@ function render() {
   $('grid').innerHTML = cards.map((card, index) => {
     const rows = card.info
       ? card.info.map(row => ({label: row.l, value: row.d || row.v, ltr: !row.addr}))
-      : ALL(card).map(key => ({label: LBL[key], value: number(card, key), ltr: true}));
+      : ALL(card).map(key => ({key, label: LBL[key], value: number(card, key), ltr: true}));
     return `<article class="acc" aria-labelledby="card-${index}" data-card="${index}">
       <div class="card-face" ${paletteAttrs(cardStyle(card))}>
         <header class="card-top">
@@ -72,7 +72,7 @@ function render() {
           <span class="chip" aria-hidden="true"></span>
         </header>
         <dl class="card-fields">
-          ${rows.map(row => `<div class="card-field"><dt>${esc(row.label)}</dt><dd dir="${row.ltr ? 'ltr' : 'auto'}">${esc(row.value)}</dd></div>`).join('')}
+          ${rows.map(row => `<div class="card-field${row.key === 'card' ? ' is-card-number' : ''}"><dt>${esc(row.label)}</dt><dd dir="${row.ltr ? 'ltr' : 'auto'}">${esc(row.value)}</dd></div>`).join('')}
         </dl>
         ${card.owner ? `<div class="owner"><span class="owner-label">صاحب حساب</span><strong>${esc(card.owner)}</strong></div>` : ''}
       </div>
@@ -194,7 +194,7 @@ async function drawCard(card, keys) {
   const W = 1280;
   const rows = card.info
     ? card.info.map(row => ({label: row.l, value: row.d || row.v, ltr: !row.addr}))
-    : keys.map(key => ({label: LBL[key], value: number(card, key), ltr: true}));
+    : keys.map(key => ({key, label: LBL[key], value: number(card, key), ltr: true}));
   const H = Math.max(807, 383 + rows.length * 140);
   const font = 'Vazirmatn, Tahoma, sans-serif';
   if (!fontP) fontP = document.fonts?.load('700 48px Vazirmatn').catch(() => {});
@@ -267,10 +267,10 @@ async function drawCard(card, keys) {
 
   text(cardName(card), W - 82, 134, 57, palette.ink, false, 920);
   if (!card.info && card.title) text(bankName(card), W - 82, 187, 33, palette.soft);
-  rows.forEach(({label, value, ltr}, index) => {
+  rows.forEach(({key, label, value, ltr}, index) => {
     const y = 247 + index * 140;
     text(label, W - 82, y, 34, palette.soft);
-    text(value, ltr ? 83 : W - 82, y + 67, 55, palette.ink, ltr);
+    text(value, ltr ? 83 : W - 82, y + 67, key === 'card' ? 78 : 55, palette.ink, ltr);
   });
   if (card.owner) {
     pen.fillStyle = palette.detail;

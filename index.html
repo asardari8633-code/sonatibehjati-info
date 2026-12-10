@@ -186,7 +186,7 @@ button, input, select, textarea { touch-action: manipulation; }
 .card-top h3 { margin: 0; font-size: 1.05rem; line-height: 1.45; overflow-wrap: anywhere; }
 .card-top p { margin: 2px 0 0; font-size: .77rem; color: #f4eddc; }
 .card-top .chip { flex: 0 0 auto; }
-.card-fields { margin: 3px 0 0; display: grid; gap: 8px; }
+.card-fields { margin: 3px 0 0; display: grid; gap: 8px; container-type: inline-size; }
 .card-field { min-width: 0; }
 .card-field dt, .owner-label { color: #fff1d2; font-size: .72rem; }
 .card-field dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -198,7 +198,12 @@ button, input, select, textarea { touch-action: manipulation; }
   font-variant-numeric: tabular-nums;
   letter-spacing: .025em;
 }
-.card-field:first-child dd[dir=ltr] { font-size: clamp(1rem, 1.65vw, 1.18rem); }
+.card-field.is-card-number dd[dir=ltr] {
+  font-size: 1.25rem;
+  font-size: clamp(1rem, 8.15cqi, 2rem);
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
 .owner { margin-block-start: auto; padding-block-start: 9px; border-block-start: 1px solid #ffffff3b; }
 .owner-label, .owner strong { display: block; }
 .owner strong { font-size: .82rem; overflow-wrap: anywhere; }

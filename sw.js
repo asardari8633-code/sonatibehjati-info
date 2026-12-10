@@ -1,4 +1,4 @@
-const VERSION = 'behjati-accounts-v6';
+const VERSION = 'behjati-accounts-v7';
 const CORE = ['./', 'index.html', 'app.js', 'cards.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.png'];
 const scope = new URL(self.registration.scope);
 const staticPaths = new Set(CORE.map(path => new URL(path, scope).pathname));
